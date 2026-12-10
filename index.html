@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mes prix</title>
-<meta name="description" content="Archive des prix d'achat et de vente par produit, avec fournisseur et dates, utilisable hors connexion.">
+<meta name="description" content="Archive des prix d'achat et de vente, synchronisée en ligne et utilisable hors connexion.">
 <meta name="theme-color" content="#1240e0">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
@@ -129,6 +129,17 @@ img.none{visibility:hidden}
 .vwbar{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;color:#fff;font-size:14px}
 .vwbar span{flex:1;opacity:.8}
 .vwbar button{border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:12px;width:44px;height:44px;font-size:22px}
+.login{position:fixed;inset:0;z-index:40;background:var(--blue);color:#fff;display:flex;align-items:center;justify-content:center;padding:24px max(20px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));overflow:auto}
+.login form{width:100%;max-width:380px;display:grid;gap:14px}
+.login h2{margin:0;font-size:34px;font-weight:800;line-height:1.05}
+.login p{margin:0;opacity:.9;font-size:15px}
+.login label{display:grid;gap:5px;font-size:14px;font-weight:600}
+.login input{height:54px;border:0;border-radius:14px;padding:0 16px;font-size:17px;background:#fff;color:#0b0d14;-webkit-appearance:none}
+.login .go{height:56px;border:0;border-radius:14px;background:#0b0d14;color:#fff;font-weight:700;font-size:18px}
+.login .go:disabled{opacity:.6}
+.login .lerr{min-height:1.3em;font-weight:600;color:#ffe08a}
+.login .lnk{border:0;background:none;color:#fff;text-decoration:underline;font-size:15px;justify-self:start;padding:6px 0}
+.pill.ok{background:rgba(255,255,255,.2)}.pill.wait{background:#ffd34d;color:#3a2a00}
 .toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;font-size:15px;z-index:20;white-space:nowrap}
 </style>
 </head>
@@ -136,7 +147,7 @@ img.none{visibility:hidden}
 
 <header class="top">
   <div><h1>Mes prix</h1><p id="sub">&nbsp;</p></div>
-  <button class="more" id="menu" type="button" aria-label="Sauvegarde et options">⋯</button>
+  <button class="more" id="menu" type="button" aria-label="Compte et options">⋯</button>
 </header>
 <div class="sbar">
   <label class="sbox" for="q">
@@ -147,21 +158,32 @@ img.none{visibility:hidden}
 </div>
 
 <main>
-  <div class="remind" id="remind" hidden><span id="remindTxt"></span><button type="button" id="remindBtn">Sauvegarder</button></div>
-  <div id="list" class="list" aria-live="polite"></div>
+    <div id="list" class="list" aria-live="polite"></div>
 </main>
 
 <button class="fab" id="add" type="button"><span>+</span> Ajouter un prix</button>
 <div class="ov" id="ov" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div class="vw" id="vw" hidden><div class="vwbar"><span>Touche l'image pour zoomer</span><button type="button" id="vwx" aria-label="Fermer">×</button></div><div class="vwb" id="vwb"><img id="vwi" alt=""></div></div>
+<div class="login" id="login" hidden>
+  <form id="lform" novalidate>
+    <h2>Mes prix</h2>
+    <p id="lmsg">Connecte-toi pour retrouver tes prix sur tous tes téléphones.</p>
+    <label>E-mail<input id="lmail" type="email" autocomplete="username" inputmode="email" required></label>
+    <label>Mot de passe<input id="lpass" type="password" autocomplete="current-password" required></label>
+    <p class="lerr" id="lerr"></p>
+    <button class="go" type="submit" id="lgo">Se connecter</button>
+    <button class="lnk" type="button" id="lforgot">Mot de passe oublié ?</button>
+  </form>
+</div>
 <div class="toast" id="toast" hidden></div>
 <input type="file" id="imp" accept=".json,application/json" hidden>
 <datalist id="dlP"></datalist>
 <datalist id="dlF"></datalist>
 
+<script src="config.js"></script>
 <script>
 {
-const KEY="mesprix.v1",KEYB="mesprix.lastBackup";
+const FBV="12.4.0",FBURL=`https://www.gstatic.com/firebasejs/${FBV}/`;
 const UNITS=["pièce","kg","m","m²","L","sac","carton","boîte","rouleau"];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -173,45 +195,80 @@ const fdate=d=>{if(!d)return"";const[y,m,j]=String(d).split("-");return j?`${j}/
 const fstamp=t=>{if(!t)return"";const d=new Date(t);const p=n=>String(n).padStart(2,"0");return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} à ${p(d.getHours())}h${p(d.getMinutes())}`};
 const today=()=>{const t=new Date();return t.getFullYear()+"-"+String(t.getMonth()+1).padStart(2,"0")+"-"+String(t.getDate()).padStart(2,"0")};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const ICAM='<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+const IDOC='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg>';
 
-/* ---------- photos (gardées dans le téléphone, IndexedDB) ---------- */
+/* ---------- état ---------- */
+let F=null,auth=null,fdb=null,user=null,unsub=null;
+let items=[],loaded=false,failed="",pending=false,fromCache=true,q="",openKey=null;
+try{q=sessionStorage.getItem("q")||""}catch(e){}
+$("q").value=q;
+const pdoc=id=>F.doc(fdb,"users",user.uid,"prix",id);
+const idoc=id=>F.doc(fdb,"users",user.uid,"images",id);
+function fail(e){console.error(e);toast(e&&e.code==="permission-denied"?"Accès refusé : vérifie les règles Firestore":"Erreur d'enregistrement en ligne")}
+
+/* ---------- photos : copie locale (IndexedDB) + Firestore ---------- */
 let dbp=null;const urls=new Map();
 function idb(){if(!dbp)dbp=new Promise((res,rej)=>{let r;try{r=indexedDB.open("mesprix",1)}catch(e){rej(e);return}r.onupgradeneeded=()=>r.result.createObjectStore("images");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});return dbp}
 async function tx(mode,fn){const d=await idb();return new Promise((res,rej)=>{const t=d.transaction("images",mode);const r=fn(t.objectStore("images"));t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)})}
 const imgPut=(id,rec)=>tx("readwrite",st=>st.put(rec,id));
 const imgGet=id=>tx("readonly",st=>st.get(id));
 const imgDel=id=>tx("readwrite",st=>st.delete(id));
-async function getUrl(id){if(!id)return null;if(urls.has(id))return urls.get(id);const rec=await imgGet(id);if(!rec||!rec.buf)return null;const u=URL.createObjectURL(new Blob([rec.buf],{type:rec.type||"image/jpeg"}));urls.set(id,u);return u}
-function hydrate(root){for(const im of root.querySelectorAll("img[data-img]")){getUrl(im.dataset.img).then(u=>{if(u)im.src=u;else im.classList.add("none")}).catch(()=>im.classList.add("none"))}}
-async function shrink(file,max,q){
+function b64(buf){const u=new Uint8Array(buf);let s="";for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+function unb64(str){const s=atob(str);const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u.buffer}
+async function fetchImg(id){
+  let rec=await imgGet(id).catch(()=>null);
+  if(rec&&rec.buf)return rec;
+  if(!F||!user)return null;
+  const snap=await F.getDoc(idoc(id));
+  if(!snap.exists())return null;
+  const d=snap.data();if(!d||typeof d.data!=="string")return null;
+  rec={type:d.type==="image/png"?"image/png":"image/jpeg",buf:unb64(d.data)};
+  await imgPut(id,rec).catch(()=>{});
+  return rec;
+}
+async function getUrl(id){
+  if(!id)return null;if(urls.has(id))return urls.get(id);
+  const rec=await fetchImg(id);if(!rec)return null;
+  const u=URL.createObjectURL(new Blob([rec.buf],{type:rec.type}));urls.set(id,u);return u;
+}
+function hydrate(root){for(const im of root.querySelectorAll("img[data-img]")){getUrl(im.dataset.img).then(u=>{if(u){im.src=u;im.classList.remove("none")}else im.classList.add("none")}).catch(()=>im.classList.add("none"))}}
+async function shrink(file,max,qual){
   const src=URL.createObjectURL(file);const img=new Image();
   try{await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=src})}finally{setTimeout(()=>URL.revokeObjectURL(src),1000)}
-  let w=img.naturalWidth,h=img.naturalHeight;const k=Math.min(1,max/Math.max(w,h));w=Math.round(w*k);h=Math.round(h*k);
-  const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,w,h);x.drawImage(img,0,0,w,h);
-  const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",q));if(!blob)throw new Error("toBlob");
-  return{type:"image/jpeg",buf:await blob.arrayBuffer()};
+  // Firestore : 1 Mo maximum par document, donc on réduit jusqu'à ~650 Ko une fois encodé.
+  for(const [m,qq] of [[max,qual],[max,qual-.12],[Math.round(max*.8),qual-.15],[Math.round(max*.65),qual-.2],[Math.round(max*.5),.55]]){
+    let w=img.naturalWidth,h=img.naturalHeight;const k=Math.min(1,m/Math.max(w,h));w=Math.round(w*k);h=Math.round(h*k);
+    const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,w,h);x.drawImage(img,0,0,w,h);
+    const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",qq));if(!blob)throw new Error("toBlob");
+    if(blob.size<=480000)return{type:"image/jpeg",buf:await blob.arrayBuffer()};
+  }
+  throw new Error("trop lourd");
 }
-function gc(ids){for(const id of ids){if(id&&!live().some(i=>i.photo===id||i.facture===id)){imgDel(id).catch(()=>{});if(urls.has(id)){URL.revokeObjectURL(urls.get(id));urls.delete(id)}}}}
-const ICAM='<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
-const IDOC='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg>';
-
-/* ---------- stockage dans le téléphone ---------- */
-let all=[],storageOk=true,lastBackup=0;
-try{all=JSON.parse(localStorage.getItem(KEY)||"[]");if(!Array.isArray(all))all=[];lastBackup=Number(localStorage.getItem(KEYB))||0}catch(e){storageOk=false;all=[]}
-function persist(){
-  try{localStorage.setItem(KEY,JSON.stringify(all));return true}
-  catch(e){toast("Mémoire du téléphone pleine ou bloquée");return false}
+function saveImage(id,rec){
+  imgPut(id,rec).catch(()=>{});
+  urls.set(id,URL.createObjectURL(new Blob([rec.buf],{type:rec.type})));
+  F.setDoc(idoc(id),{type:rec.type,data:b64(rec.buf),cree:Date.now()}).catch(fail);
 }
-try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-const live=()=>all.filter(i=>!i.supprime);
+function gc(ids,without){
+  for(const id of ids){if(id&&!items.some(i=>i.id!==without&&(i.photo===id||i.facture===id))){
+    F.deleteDoc(idoc(id)).catch(()=>{});imgDel(id).catch(()=>{});
+    if(urls.has(id)){URL.revokeObjectURL(urls.get(id));urls.delete(id)}
+  }}
+}
+let prefetching=false;
+async function prefetch(){
+  if(prefetching||!navigator.onLine||!user)return;prefetching=true;let got=0;
+  try{for(const id of new Set(items.flatMap(i=>[i.photo,i.facture]).filter(Boolean))){
+    try{const had=await imgGet(id);if(had&&had.buf)continue;if(await fetchImg(id))got++}catch(e){}
+  }}finally{prefetching=false}
+  if(got){render();if(openKey&&!$("ov").hidden&&!$("frm"))showProduct(openKey)}
+}
 
-let q="",openKey=null;
-try{q=sessionStorage.getItem("q")||""}catch(e){}
-$("q").value=q;
-
+/* ---------- liste ---------- */
 function groups(){
   const m=new Map();
-  for(const it of live()){
+  for(const it of items){
     const k=norm(it.produit);if(!k)continue;
     if(!m.has(k))m.set(k,{key:k,entries:[]});
     m.get(k).entries.push(it);
@@ -227,19 +284,22 @@ function groups(){
   out.sort((a,b)=>(b.last.date||"").localeCompare(a.last.date||"")||a.name.localeCompare(b.name,"fr"));
   return out;
 }
-
+function status(){
+  if(!navigator.onLine)return pending?'<span class="pill wait">Hors connexion · envoi en attente</span>':'<span class="pill">Hors connexion</span>';
+  if(pending)return '<span class="pill wait">Envoi…</span>';
+  if(loaded&&!fromCache)return '<span class="pill ok">En ligne ✓</span>';
+  return "";
+}
 function render(){
-  const gs=groups(),n=live().length;
-  $("sub").innerHTML=`${gs.length} produit${gs.length>1?"s":""} · ${n} prix${navigator.onLine?"":'<span class="pill">Hors connexion</span>'}`;
+  const gs=groups(),n=items.length;
+  $("sub").innerHTML=loaded?`${gs.length} produit${gs.length>1?"s":""} · ${n} prix${status()}`:(failed?"Erreur":"Chargement…");
   $("clr").hidden=!q;
-  const old=!lastBackup||Date.now()-lastBackup>14*864e5;
-  $("remind").hidden=!(n>0&&old);
-  $("remindTxt").textContent=lastBackup?`Dernière sauvegarde le ${fstamp(lastBackup)}. Pense à en refaire une.`:"Tes prix sont seulement dans ce téléphone. Fais une sauvegarde au cas où.";
   const toks=norm(q).split(" ").filter(Boolean);
   const list=toks.length?gs.filter(g=>toks.every(t=>g.hay.includes(t))):gs;
   const el=$("list");
-  if(!storageOk){el.innerHTML=`<div class="msg"><b>Stockage bloqué</b>Le navigateur empêche l'enregistrement (navigation privée ?). Ouvre l'application depuis l'écran d'accueil ou en navigation normale.</div>`;return}
-  if(!gs.length){el.innerHTML=`<div class="msg"><b>Aucun prix pour l'instant</b>Appuie sur « Ajouter un prix » en bas pour enregistrer ton premier produit. Tout reste dans ce téléphone et marche sans internet.</div>`;return}
+  if(failed){el.innerHTML=`<div class="msg"><b>Impossible de démarrer</b>${esc(failed)}</div>`;return}
+  if(!loaded){el.innerHTML=`<div class="msg">Chargement de tes prix…</div>`;return}
+  if(!gs.length){el.innerHTML=`<div class="msg"><b>Aucun prix pour l'instant</b>Appuie sur « Ajouter un prix » en bas pour enregistrer ton premier produit.</div>`;return}
   if(!list.length){el.innerHTML=`<div class="msg"><b>Rien trouvé pour « ${esc(q)} »</b>Essaie un autre mot, ou ajoute ce produit avec le bouton en bas.</div>`;return}
   el.innerHTML=list.map(g=>{
     const l=g.last,c=g.entries.length;
@@ -253,10 +313,8 @@ function render(){
     </button>`}).join("");
   hydrate(el);
 }
-
 function fillLists(){
-  const L=live();
-  const uniq=f=>[...new Map(L.filter(i=>i[f]).map(i=>[norm(i[f]),i[f]])).values()].sort((a,b)=>a.localeCompare(b,"fr"));
+  const uniq=f=>[...new Map(items.filter(i=>i[f]).map(i=>[norm(i[f]),i[f]])).values()].sort((a,b)=>a.localeCompare(b,"fr"));
   $("dlP").innerHTML=uniq("produit").map(v=>`<option value="${esc(v)}">`).join("");
   $("dlF").innerHTML=uniq("fournisseur").map(v=>`<option value="${esc(v)}">`).join("");
 }
@@ -283,7 +341,7 @@ function showProduct(key){
     <span class="p num"><small style="font-size:12px;color:var(--mute);font-weight:500">achat </small>${esc(money(e.prix))}${e.unite?` <small style="font-size:13px;color:var(--mute);font-weight:500">/ ${esc(e.unite)}</small>`:""}</span>
     ${hasV(e)?`<span class="d">Vente <b class="num" style="color:var(--ink)">${esc(money(e.vente))}</b> · marge <span class="num">${esc(marge(e))}</span></span>`:""}
     <span class="d">Acheté le ${esc(fdate(e.date))}${e.doc?" · "+esc(e.doc):""}${e.note?" · "+esc(e.note):""}</span>
-    <span class="m">${e.modifie&&e.modifie-e.cree>1000?"Modifié le "+esc(fstamp(e.modifie)):"Ajouté le "+esc(fstamp(e.cree))}</span>
+    <span class="m">${e.modifie&&e.cree&&e.modifie-e.cree>1000?"Modifié le "+esc(fstamp(e.modifie)):"Ajouté le "+esc(fstamp(e.cree))}</span>
   </button>${e.facture?`<button class="fbtn" type="button" data-view="${esc(e.facture)}">${IDOC} Voir la facture${e.doc?" "+esc(e.doc):""}</button>`:""}</li>`).join("")}</ul>
   <div class="btns"><button class="pri" type="button" data-act="addfor">+ Nouveau prix pour ce produit</button></div>
   <p style="color:var(--mute);font-size:13px;text-align:center;margin:12px 0 0">Touche une ligne pour la modifier ou la supprimer.</p>`);
@@ -294,10 +352,10 @@ function showForm(it,preset){
   const editing=!!it;
   openSheet(head(editing?"Modifier le prix":"Ajouter un prix")+`
   <form class="f" id="frm" novalidate>
-    ${editing?`<p class="stamp">Ajouté le ${esc(fstamp(e.cree))}${e.modifie&&e.modifie-e.cree>1000?`<br>Dernière modification le ${esc(fstamp(e.modifie))}`:""}</p>`:""}
+    ${editing&&e.cree?`<p class="stamp">Ajouté le ${esc(fstamp(e.cree))}${e.modifie&&e.modifie-e.cree>1000?`<br>Dernière modification le ${esc(fstamp(e.modifie))}`:""}</p>`:""}
     <label>Produit<input id="fP" list="dlP" value="${esc(e.produit)}" placeholder="ex. Ciment CPJ45 50 kg" autocomplete="off"></label>
     <label>Fournisseur<input id="fF" list="dlF" value="${esc(e.fournisseur)}" placeholder="Nom du fournisseur" autocomplete="off"></label>
-    <div class="row2 eq">
+    <div class="row2">
       <label>Prix d'achat<span class="pwrap"><input id="fX" inputmode="decimal" value="${esc(e.prix===""?"":String(e.prix).replace(".",","))}" placeholder="0,00" autocomplete="off"><i>DH</i></span></label>
       <label>Prix de vente<span class="pwrap"><input id="fV" inputmode="decimal" value="${esc(hasV(e)?String(e.vente).replace(".",","):"")}" placeholder="0,00" autocomplete="off"><i>DH</i></span></label>
     </div>
@@ -317,10 +375,9 @@ function showForm(it,preset){
     </div>
   </form>`);
   const ph={photo:{id:e.photo||null,rec:null,url:null},facture:{id:e.facture||null,rec:null,url:null}};
-  const slotEl={photo:$("sPhoto"),facture:$("sFact")};
   const LBL={photo:"Photo du produit",facture:"Facture / BL"};
   function drawSlot(k){
-    const st=ph[k],el=slotEl[k],has=st.rec||st.id;
+    const el=$(k==="photo"?"sPhoto":"sFact"),st=ph[k],has=st.rec||st.id;
     el.innerHTML=has?`${LBL[k]}<div class="thumb"><img alt="" ${st.rec?"":`data-img="${esc(st.id)}"`}><div class="acts"><label>Changer<input type="file" accept="image/*"></label><button type="button" data-rm>Retirer</button></div></div>`
       :`${LBL[k]}<label class="pick">${ICAM}<span>${k==="photo"?"Ajouter une photo":"Photo de la facture"}</span><input type="file" accept="image/*"></label>`;
     if(st.rec&&st.url)el.querySelector("img").src=st.url;else hydrate(el);
@@ -342,112 +399,149 @@ function showForm(it,preset){
   const pnum=v=>{const r=String(v).replace(/\s/g,"").replace(",",".");return r===""?null:Number(r)};
   const showM=()=>{const a=pnum($("fX").value),v=pnum($("fV").value);const ok=a!==null&&v!==null&&isFinite(a)&&isFinite(v);$("fM").hidden=!ok;if(ok)$("fM").textContent="Marge : "+marge({prix:a,vente:v})};
   $("fX").oninput=showM;$("fV").oninput=showM;showM();
-  $("frm").onsubmit=async ev=>{
+  $("frm").onsubmit=ev=>{
     ev.preventDefault();
     const produit=$("fP").value.trim().replace(/\s+/g," ");
-    const raw=$("fX").value.replace(/\s/g,"").replace(",",".");
-    const prix=Number(raw);
+    const prix=pnum($("fX").value),vente=pnum($("fV").value);
     if(!produit){$("ferr").textContent="Indique le nom du produit.";$("fP").focus();return}
-    if(!raw||!isFinite(prix)||prix<0){$("ferr").textContent="Indique un prix d'achat valide (ex. 72,50).";$("fX").focus();return}
-    const vente=pnum($("fV").value);
+    if(prix===null||!isFinite(prix)||prix<0){$("ferr").textContent="Indique un prix d'achat valide (ex. 72,50).";$("fX").focus();return}
     if(vente!==null&&(!isFinite(vente)||vente<0)){$("ferr").textContent="Le prix de vente n'est pas valide.";$("fV").focus();return}
-    $("save").disabled=true;
     const ids={};
-    try{for(const k of ["photo","facture"]){const st=ph[k];if(st.rec){const nid="img_"+uid();await imgPut(nid,st.rec);ids[k]=nid}else ids[k]=st.id||null}}
-    catch(err){$("save").disabled=false;$("ferr").textContent="Impossible d'enregistrer la photo (mémoire pleine ?).";return}
-    const now=Date.now();
-    const data={photo:ids.photo,facture:ids.facture,id:editing?e.id:uid(),produit,prix:Math.round(prix*100)/100,vente:vente===null?null:Math.round(vente*100)/100,unite:unit||$("fU").value.trim(),date:$("fD").value||today(),fournisseur:$("fF").value.trim(),doc:$("fB").value.trim(),note:$("fN").value.trim(),cree:editing?(e.cree||now):now,modifie:now};
-    const prev=all.slice();
-    if(editing)all=all.map(i=>i.id===e.id?data:i);else all.push(data);
-    if(!persist()){all=prev;$("save").disabled=false;gc([ids.photo,ids.facture]);return}
-    gc([e.photo,e.facture]);
-    for(const k of ["photo","facture"])if(ph[k].rec&&ph[k].url){urls.set(ids[k],ph[k].url)}
+    for(const k of ["photo","facture"]){const st=ph[k];if(st.rec){const nid="img_"+uid();saveImage(nid,st.rec);ids[k]=nid}else ids[k]=st.id||null}
+    const now=Date.now(),id=editing?e.id:uid();
+    const data={produit,prix:Math.round(prix*100)/100,vente:vente===null?null:Math.round(vente*100)/100,unite:unit||$("fU").value.trim(),date:$("fD").value||today(),fournisseur:$("fF").value.trim(),doc:$("fB").value.trim(),note:$("fN").value.trim(),photo:ids.photo,facture:ids.facture,cree:editing?(e.cree||now):now,modifie:now};
+    // Firestore enregistre tout de suite dans le téléphone et envoie en ligne dès que possible.
+    F.setDoc(pdoc(id),data).catch(fail);
+    items=items.filter(i=>i.id!==id).concat([Object.assign({id},data)]);
+    if(editing)gc([e.photo,e.facture].filter(x=>x!==ids.photo&&x!==ids.facture),id);
     refresh();toast(editing?"Modifié ✓":"Enregistré ✓");showProduct(norm(produit));
   };
   if(editing){let armed=false;$("delb").onclick=()=>{
     if(!armed){armed=true;$("delb").classList.add("armed");$("delb").textContent="Appuie encore pour confirmer";return}
-    const prev=all.slice();
-    all=all.map(i=>i.id===e.id?{id:e.id,supprime:true,modifie:Date.now()}:i);
-    if(!persist()){all=prev;return}
-    gc([e.photo,e.facture]);
-    refresh();toast("Supprimé");
-    const k=norm(e.produit);if(live().some(i=>norm(i.produit)===k))showProduct(k);else closeSheet();
+    F.deleteDoc(pdoc(e.id)).catch(fail);
+    items=items.filter(i=>i.id!==e.id);gc([e.photo,e.facture],e.id);refresh();toast("Supprimé");
+    const k=norm(e.produit);if(items.some(i=>norm(i.produit)===k))showProduct(k);else closeSheet();
   }}
   if(!editing)setTimeout(()=>{try{(e.produit?$("fX"):$("fP")).focus()}catch(x){}},250);
 }
 
-/* ---------- sauvegarde, partage, import ---------- */
+/* ---------- import des anciens prix (même téléphone ou fichier de sauvegarde) ---------- */
+function cleanItem(x){
+  if(!x||typeof x!=="object"||x.supprime||typeof x.id!=="string"||!/^[a-z0-9]{4,40}$/i.test(x.id))return null;
+  const prix=Number(x.prix);if(typeof x.produit!=="string"||!x.produit.trim()||!isFinite(prix))return null;
+  const s=v=>typeof v==="string"?v.slice(0,500):"",t=v=>typeof v==="number"&&isFinite(v)?v:Date.now();
+  const im=v=>typeof v==="string"&&/^img_[a-z0-9]+$/.test(v)?v:null;
+  return{id:x.id,data:{produit:s(x.produit).trim(),prix,vente:hasV(x)?Number(x.vente):null,unite:s(x.unite),date:/^\d{4}-\d{2}-\d{2}$/.test(x.date)?x.date:today(),fournisseur:s(x.fournisseur),doc:s(x.doc),note:s(x.note),photo:im(x.photo),facture:im(x.facture),cree:t(x.cree),modifie:t(x.modifie)}};
+}
+async function pushItems(list,imgSrc){
+  let add=0;
+  for(const x of list){
+    const c=cleanItem(x);if(!c)continue;
+    const cur=items.find(i=>i.id===c.id);if(cur&&(cur.modifie||0)>=c.data.modifie)continue;
+    for(const k of ["photo","facture"]){
+      const id=c.data[k];if(!id)continue;
+      try{const rec=await imgSrc(id);if(rec&&rec.buf)saveImage(id,rec);else c.data[k]=null}catch(e){c.data[k]=null}
+    }
+    F.setDoc(pdoc(c.id),c.data).catch(fail);
+    items=items.filter(i=>i.id!==c.id).concat([Object.assign({id:c.id},c.data)]);add++;
+  }
+  refresh();return add;
+}
+async function migrateLocal(){
+  const key="mesprix.migrated."+user.uid;
+  let old;try{if(localStorage.getItem(key))return;old=JSON.parse(localStorage.getItem("mesprix.v1")||"[]")}catch(e){return}
+  if(!Array.isArray(old)||!old.length){try{localStorage.setItem(key,"1")}catch(e){}return}
+  const n=await pushItems(old,id=>imgGet(id));
+  try{localStorage.setItem(key,"1")}catch(e){}
+  if(n)toast(`${n} prix de ce téléphone ajoutés à ton compte ✓`);
+}
+$("imp").onchange=async()=>{
+  const f=$("imp").files[0];$("imp").value="";if(!f||!user)return;
+  let data;try{data=JSON.parse(await f.text())}catch(e){toast("Fichier illisible");return}
+  const list=Array.isArray(data)?data:data&&data.items||[];
+  const imgs=data&&data.images&&typeof data.images==="object"?data.images:{};
+  closeSheet();toast("Import en cours…");
+  const n=await pushItems(list,async id=>{const r=imgs[id];return r&&typeof r.data==="string"?{type:r.type==="image/png"?"image/png":"image/jpeg",buf:unb64(r.data)}:null});
+  toast(n?`${n} prix importé${n>1?"s":""} ✓`:"Rien de nouveau dans ce fichier");
+};
+
+/* ---------- Excel ---------- */
 function stampName(){const t=new Date();const p=n=>String(n).padStart(2,"0");return `${t.getFullYear()}-${p(t.getMonth()+1)}-${p(t.getDate())}_${p(t.getHours())}h${p(t.getMinutes())}`}
 async function giveFile(name,type,text){
   const blob=new Blob([text],{type});
-  try{
-    const file=new File([blob],name,{type});
-    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return true}
-  }catch(err){if(err&&err.name==="AbortError")return false}
+  try{const file=new File([blob],name,{type});if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return}}
+  catch(err){if(err&&err.name==="AbortError")return}
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
-  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);return true;
-}
-function b64(buf){const u=new Uint8Array(buf);let s="";for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
-function unb64(str){const s=atob(str);const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u.buffer}
-async function backup(){
-  toast("Préparation de la sauvegarde…");
-  const images={};
-  for(const id of new Set(live().flatMap(i=>[i.photo,i.facture]).filter(Boolean))){try{const r=await imgGet(id);if(r&&r.buf)images[id]={type:r.type||"image/jpeg",data:b64(r.buf)}}catch(e){}}
-  const ok=await giveFile(`mes-prix-sauvegarde_${stampName()}.json`,"application/json",JSON.stringify({app:"mes-prix",version:2,exporte:Date.now(),items:all,images}));
-  if(ok){lastBackup=Date.now();try{localStorage.setItem(KEYB,String(lastBackup))}catch(e){}render();toast("Sauvegarde prête ✓")}
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
 }
 function csv(){
   const c=v=>{const s=String(v??"");return /[";\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
   const rows=[["Produit","Fournisseur","Prix d'achat (DH)","Prix de vente (DH)","Marge (DH)","Unité","Date d'achat","N° BL / Facture","Note","Photo produit","Facture jointe","Ajouté le","Modifié le"]];
-  for(const e of live().sort((a,b)=>a.produit.localeCompare(b.produit,"fr")||(b.date||"").localeCompare(a.date||"")))
+  for(const e of items.slice().sort((a,b)=>a.produit.localeCompare(b.produit,"fr")||(b.date||"").localeCompare(a.date||"")))
     rows.push([e.produit,e.fournisseur,String(e.prix).replace(".",","),hasV(e)?String(e.vente).replace(".",","):"",hasV(e)?String(Math.round((e.vente-e.prix)*100)/100).replace(".",","):"",e.unite,fdate(e.date),e.doc,e.note,e.photo?"oui":"non",e.facture?"oui":"non",fstamp(e.cree),fstamp(e.modifie)]);
   giveFile(`mes-prix_${stampName()}.csv`,"text/csv",String.fromCharCode(0xFEFF)+rows.map(r=>r.map(c).join(";")).join("\r\n"));
 }
-function clean(x){
-  if(!x||typeof x!=="object"||typeof x.id!=="string"||!x.id)return null;
-  const t=v=>typeof v==="number"&&isFinite(v)?v:0;
-  if(x.supprime)return{id:x.id,supprime:true,modifie:t(x.modifie)};
-  const prix=Number(x.prix);if(typeof x.produit!=="string"||!x.produit.trim()||!isFinite(prix))return null;
-  const s=v=>typeof v==="string"?v.slice(0,500):"";
-  const im=v=>typeof v==="string"&&/^img_[a-z0-9]+$/.test(v)?v:null;
-  const v=Number(x.vente);
-  return{id:x.id,produit:s(x.produit).trim(),prix,vente:x.vente!==null&&x.vente!==undefined&&x.vente!==""&&isFinite(v)?v:null,unite:s(x.unite),date:/^\d{4}-\d{2}-\d{2}$/.test(x.date)?x.date:today(),fournisseur:s(x.fournisseur),doc:s(x.doc),note:s(x.note),photo:im(x.photo),facture:im(x.facture),cree:t(x.cree),modifie:t(x.modifie)};
-}
-$("imp").onchange=async()=>{
-  const f=$("imp").files[0];$("imp").value="";if(!f)return;
-  let data;try{data=JSON.parse(await f.text())}catch(e){toast("Fichier illisible");return}
-  const inc=(Array.isArray(data)?data:data&&data.items||[]).map(clean).filter(Boolean);
-  if(!inc.length){toast("Aucun prix trouvé dans ce fichier");return}
-  const imgs=data&&data.images&&typeof data.images==="object"?data.images:{};
-  for(const id of Object.keys(imgs)){const r=imgs[id];if(!/^img_[a-z0-9]+$/.test(id)||!r||typeof r.data!=="string")continue;try{if(!(await imgGet(id)))await imgPut(id,{type:r.type==="image/png"?"image/png":"image/jpeg",buf:unb64(r.data)})}catch(e){}}
-  const map=new Map(all.map(i=>[i.id,i]));let add=0,upd=0;
-  for(const x of inc){const cur=map.get(x.id);if(!cur){map.set(x.id,x);if(!x.supprime)add++}else if((x.modifie||0)>(cur.modifie||0)){map.set(x.id,x);upd++}}
-  const prev=all;all=[...map.values()];
-  if(!persist()){all=prev;return}
-  refresh();closeSheet();toast(`${add} ajouté${add>1?"s":""}, ${upd} mis à jour`);
-};
+
+/* ---------- compte ---------- */
 function showMenu(){
-  openSheet(head("Sauvegarde et partage")+`
-  <p style="margin:0 0 14px;color:var(--mute);font-size:15px">Tes prix sont enregistrés <b style="color:var(--ink)">dans ce téléphone</b> et marchent sans internet. ${lastBackup?`Dernière sauvegarde le ${esc(fstamp(lastBackup))}.`:"Aucune sauvegarde pour l'instant."}</p>
+  openSheet(head("Compte et options")+`
+  <p style="margin:0 0 14px;color:var(--mute);font-size:15px">Connecté : <b style="color:var(--ink)">${esc(user?user.email:"")}</b><br>${pending?"Des modifications attendent d'être envoyées en ligne. Elles partiront dès que le téléphone aura du réseau.":"Tes prix et tes photos sont enregistrés en ligne et dans ce téléphone, pour marcher sans réseau."}</p>
   <div class="btns">
-    <button class="sec" type="button" data-act="backup">Sauvegarder / envoyer<small>Crée un fichier avec tous tes prix et leurs photos. Garde-le dans Fichiers, Drive ou WhatsApp, ou envoie-le à un autre téléphone.</small></button>
-    <button class="sec" type="button" data-act="import">Importer une sauvegarde<small>Ajoute les prix d'un fichier de sauvegarde. Rien n'est effacé : la version la plus récente de chaque prix est gardée.</small></button>
     <button class="sec" type="button" data-act="csv">Exporter pour Excel<small>Fichier tableur avec prix d'achat, prix de vente, marge, fournisseur et dates.</small></button>
+    <button class="sec" type="button" data-act="import">Importer une sauvegarde<small>Ajoute à ton compte les prix (et photos) d'un fichier de sauvegarde de l'ancienne version.</small></button>
+    <button class="del" type="button" data-act="logout" id="logoutb">Se déconnecter de ce téléphone</button>
   </div>`);
 }
+let logoutArmed=false;
+async function logout(){
+  const b=$("logoutb");
+  if(!logoutArmed){logoutArmed=true;b.classList.add("armed");b.textContent=pending?"Des modifications ne sont pas encore envoyées ! Appuie encore pour quand même te déconnecter":"Appuie encore pour confirmer";return}
+  logoutArmed=false;b.disabled=true;
+  try{if(unsub)unsub();await F.signOut(auth);await F.terminate(fdb);await F.clearIndexedDbPersistence(fdb)}catch(e){}
+  try{await tx("readwrite",st=>st.clear())}catch(e){}
+  location.reload();
+}
 
+/* ---------- connexion ---------- */
+const AUTHERR={"auth/invalid-credential":"E-mail ou mot de passe incorrect.","auth/wrong-password":"E-mail ou mot de passe incorrect.","auth/user-not-found":"E-mail ou mot de passe incorrect.","auth/invalid-email":"Adresse e-mail invalide.","auth/network-request-failed":"Pas de connexion internet. La première connexion demande internet.","auth/too-many-requests":"Trop d'essais. Réessaie dans quelques minutes.","auth/user-disabled":"Ce compte est désactivé.","auth/missing-password":"Indique ton mot de passe."};
+function showLogin(){$("login").hidden=false;$("lgo").disabled=false;$("lgo").textContent="Se connecter";setTimeout(()=>{try{$("lmail").focus()}catch(e){}},200)}
+$("lform").onsubmit=async ev=>{
+  ev.preventDefault();if(!F)return;
+  const m=$("lmail").value.trim(),p=$("lpass").value;
+  if(!m){$("lerr").textContent="Indique ton e-mail.";return}
+  $("lerr").textContent="";$("lgo").disabled=true;$("lgo").textContent="Connexion…";
+  try{await F.signInWithEmailAndPassword(auth,m,p)}
+  catch(e){$("lerr").textContent=AUTHERR[e&&e.code]||"Connexion impossible ("+(e&&e.code||"erreur")+").";$("lgo").disabled=false;$("lgo").textContent="Se connecter"}
+};
+$("lforgot").onclick=async()=>{
+  const m=$("lmail").value.trim();if(!m){$("lerr").textContent="Écris d'abord ton e-mail, puis touche « Mot de passe oublié ? ».";return}
+  try{await F.sendPasswordResetEmail(auth,m);$("lerr").textContent="E-mail envoyé : ouvre-le pour choisir un nouveau mot de passe."}
+  catch(e){$("lerr").textContent=AUTHERR[e&&e.code]||"Envoi impossible ("+(e&&e.code||"erreur")+")."}
+};
+function start(u){
+  user=u;$("login").hidden=true;loaded=false;render();
+  if(unsub)unsub();
+  let first=true;
+  unsub=F.onSnapshot(F.collection(fdb,"users",u.uid,"prix"),{includeMetadataChanges:true},snap=>{
+    items=snap.docs.map(d=>Object.assign({},d.data(),{id:d.id}));
+    pending=snap.metadata.hasPendingWrites;fromCache=snap.metadata.fromCache;loaded=true;refresh();
+    if(openKey&&!$("ov").hidden&&!$("frm"))showProduct(openKey);
+    if(!fromCache&&first){first=false;migrateLocal().then(prefetch)}else prefetch();
+  },err=>{console.error(err);loaded=true;failed=err&&err.code==="permission-denied"?"Accès refusé par Firestore. Vérifie que les règles de sécurité ont bien été publiées (voir le guide).":"Erreur de connexion à la base ("+(err&&err.code||"inconnue")+").";render()});
+}
+
+/* ---------- visionneuse, toast, événements ---------- */
 function openViewSrc(src){if(!src)return;$("vwi").src=src;$("vwb").classList.remove("full");$("vw").hidden=false}
-async function openView(id){try{const u=await getUrl(id);if(u)openViewSrc(u);else toast("Photo introuvable")}catch(e){toast("Photo introuvable")}}
+async function openView(id){try{const u=await getUrl(id);if(u)openViewSrc(u);else toast(navigator.onLine?"Photo introuvable":"Photo pas encore téléchargée sur ce téléphone")}catch(e){toast("Photo indisponible hors connexion")}}
 $("vwx").onclick=()=>{$("vw").hidden=true;$("vwi").removeAttribute("src")};
 $("vwi").onclick=()=>{$("vwb").classList.toggle("full")};
-let tt;function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(tt);tt=setTimeout(()=>el.hidden=true,2000)}
+let tt;function toast(t){const el=$("toast");el.textContent=t;el.hidden=false;clearTimeout(tt);tt=setTimeout(()=>el.hidden=true,2400)}
 
 $("q").addEventListener("input",()=>{q=$("q").value;try{sessionStorage.setItem("q",q)}catch(e){}render()});
 $("clr").onclick=ev=>{ev.preventDefault();q="";$("q").value="";try{sessionStorage.removeItem("q")}catch(e){}render();$("q").focus()};
 $("list").onclick=ev=>{const c=ev.target.closest(".card");if(c)showProduct(c.dataset.k)};
-$("add").onclick=()=>{const t=q.trim();showForm(null,t&&!groups().some(g=>g.key===norm(t))?{produit:t}:null)};
-$("menu").onclick=showMenu;
-$("remindBtn").onclick=backup;
+$("add").onclick=()=>{if(!user||!loaded)return;const t=q.trim();showForm(null,t&&!groups().some(g=>g.key===norm(t))?{produit:t}:null)};
+$("menu").onclick=()=>{if(user)showMenu()};
 $("ov").onclick=ev=>{if(ev.target===$("ov"))closeSheet()};
 $("sheet").onclick=ev=>{
   const vw=ev.target.closest("[data-view]");if(vw){openView(vw.dataset.view);return}
@@ -455,17 +549,31 @@ $("sheet").onclick=ev=>{
   if(a){const k=a.dataset.act;
     if(k==="close")closeSheet();
     else if(k==="addfor"){const g=groups().find(x=>x.key===openKey);if(g)showForm(null,{produit:g.name,unite:g.last.unite||"",fournisseur:g.last.fournisseur||"",photo:g.photo})}
-    else if(k==="backup")backup();
     else if(k==="import")$("imp").click();
     else if(k==="csv")csv();
-  }else if(ed){const it=live().find(i=>i.id===ed.dataset.edit);if(it)showForm(it)}
+    else if(k==="logout")logout();
+  }else if(ed){const it=items.find(i=>i.id===ed.dataset.edit);if(it)showForm(it)}
 };
 document.addEventListener("keydown",ev=>{if(ev.key!=="Escape")return;if(!$("vw").hidden){$("vwx").click();return}if(!$("ov").hidden)closeSheet()});
-addEventListener("online",render);addEventListener("offline",render);
-addEventListener("storage",ev=>{if(ev.key===KEY){try{all=JSON.parse(ev.newValue||"[]")}catch(e){}refresh()}});
+addEventListener("online",()=>{render();prefetch()});addEventListener("offline",render);
 
-refresh();
+render();
 if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost")){navigator.serviceWorker.register("sw.js").catch(()=>{})}
+
+/* ---------- démarrage Firebase ---------- */
+(async()=>{
+  const cfg=window.FIREBASE_CONFIG||{};
+  if(!cfg.apiKey||!cfg.projectId){failed="La configuration Firebase est vide. Remplace le contenu du fichier config.js par celui de ton projet Firebase (voir le guide).";render();return}
+  try{
+    const [a,au,fs]=await Promise.all([import(FBURL+"firebase-app.js"),import(FBURL+"firebase-auth.js"),import(FBURL+"firebase-firestore.js")]);
+    F=Object.assign({},au,fs);
+    const app=a.initializeApp(cfg);
+    auth=au.initializeAuth(app,{persistence:[au.indexedDBLocalPersistence,au.browserLocalPersistence]});
+    try{fdb=fs.initializeFirestore(app,{localCache:fs.persistentLocalCache({tabManager:fs.persistentMultipleTabManager()})})}
+    catch(e){fdb=fs.getFirestore(app)}
+  }catch(e){console.error(e);failed=navigator.onLine?"Impossible de charger Firebase. Réessaie dans un instant.":"Ouvre l'appli une première fois avec internet pour qu'elle s'installe sur ce téléphone.";render();return}
+  F.onAuthStateChanged(auth,u=>{if(u)start(u);else{user=null;items=[];loaded=false;if(unsub){unsub();unsub=null}render();showLogin()}});
+})();
 }
 </script>
 </body>
